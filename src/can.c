@@ -259,7 +259,7 @@ bool can_parse_error_status(uint32_t err, uint32_t last_err, can_data_t *hcan, s
 	bool should_send = false;
 
 	frame->echo_id = 0xFFFFFFFF;
-	frame->can_id  = CAN_ERR_FLAG | CAN_ERR_CRTL;
+	frame->can_id  = CAN_ERR_FLAG;
 	frame->can_dlc = CAN_ERR_DLC;
 	frame->data[0] = CAN_ERR_LOSTARB_UNSPEC;
 	frame->data[1] = CAN_ERR_CRTL_UNSPEC;
@@ -283,6 +283,7 @@ bool can_parse_error_status(uint32_t err, uint32_t last_err, can_data_t *hcan, s
 
 	/* We transitioned from passive/bus-off to active, so report the edge. */
 	if (!status_is_active(last_err) && status_is_active(err)) {
+		frame->can_id |= CAN_ERR_CRTL;
 		frame->data[1] |= CAN_ERR_CRTL_ACTIVE;
 		should_send = true;
 	}
@@ -312,13 +313,15 @@ bool can_parse_error_status(uint32_t err, uint32_t last_err, can_data_t *hcan, s
 	}
 
 	if (err & CAN_ESR_EPVF) {
-		frame->data[1] |= CAN_ERR_CRTL_RX_PASSIVE | CAN_ERR_CRTL_TX_PASSIVE;
 		if (!(last_err & CAN_ESR_EPVF)) {
+			frame->can_id |= CAN_ERR_CRTL;
+			frame->data[1] |= CAN_ERR_CRTL_RX_PASSIVE | CAN_ERR_CRTL_TX_PASSIVE;
 			should_send = true;
 		}
 	} else if (err & CAN_ESR_EWGF) {
-		frame->data[1] |= CAN_ERR_CRTL_RX_WARNING | CAN_ERR_CRTL_TX_WARNING;
 		if (!(last_err & CAN_ESR_EWGF)) {
+			frame->can_id |= CAN_ERR_CRTL;
+			frame->data[1] |= CAN_ERR_CRTL_RX_WARNING | CAN_ERR_CRTL_TX_WARNING;
 			should_send = true;
 		}
 	} else if (last_err & (CAN_ESR_EPVF | CAN_ESR_EWGF)) {
