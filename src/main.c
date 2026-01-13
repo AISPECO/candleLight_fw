@@ -131,6 +131,8 @@ int main(void)
 			send_to_host();
 		}
 
+		USBD_GS_CAN_RxPoll(&hUSB);
+
 		if (can_is_rx_pending(&hCAN)) {
 			struct gs_host_frame *frame = queue_pop_front(q_frame_pool);
 			if (frame != 0)
@@ -167,8 +169,9 @@ int main(void)
 				if (can_parse_error_status(can_err, last_can_error_status, &hCAN, frame)) {
 					if (!send_to_host_or_enqueue(frame)) {
 						queue_push_back(q_frame_pool, frame);
+					} else {
+						last_can_error_status = can_err;
 					}
-					last_can_error_status = can_err;
 				} else {
 					queue_push_back(q_frame_pool, frame);
 				}

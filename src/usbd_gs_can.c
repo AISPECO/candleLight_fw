@@ -42,6 +42,8 @@ typedef struct {
 	uint8_t tx_buf[CAN_DATA_MAX_PACKET_SIZE];
 
 	__IO uint32_t TxState;
+	bool rx_stalled;
+	bool rx_busy;
 
 	USBD_SetupReqTypedef last_setup_request;
 
@@ -598,9 +600,9 @@ static uint8_t USBD_GS_CAN_DataIn(USBD_HandleTypeDef *pdev, uint8_t epnum) {
 	return USBD_OK;
 }
 
-// Note that the return value is completely ignored by the stack.
 static uint8_t USBD_GS_CAN_DataOut(USBD_HandleTypeDef *pdev, uint8_t epnum) {
 	USBD_GS_CAN_HandleTypeDef *hcan = (USBD_GS_CAN_HandleTypeDef*)pdev->pClassData;
+	hcan->rx_busy = false;
 
 	uint32_t rxlen = USBD_LL_GetRxDataSize(pdev, epnum);
 	if (rxlen < (sizeof(struct gs_host_frame)-4)) {
@@ -614,14 +616,15 @@ static uint8_t USBD_GS_CAN_DataOut(USBD_HandleTypeDef *pdev, uint8_t epnum) {
 	if (queue_push_back(hcan->q_from_host, hcan->from_host_buf)) {
 		// Grab a buffer for the next frame from the pool.
 		hcan->from_host_buf = queue_pop_front(hcan->q_frame_pool);
-	}
-	if (hcan->from_host_buf) {
-		// We got a buffer! Get ready to receive from the USB host into it.
-		USBD_GS_CAN_PrepareReceive(pdev);
+		if (hcan->from_host_buf) {
+			// We got a buffer! Get ready to receive from the USB host into it.
+			USBD_GS_CAN_PrepareReceive(pdev);
+		} else {
+			// Pool is empty. Stall RX.
+		}
 	} else {
-		// gs_can has no way to drop packets. If we just drop this one, gs_can
-		// will fill up its queue of packets awaiting ACKs and then hang. Instead,
-		// wait to call PrepareReceive until we have a frame to receive into.
+		// Queue is full. Stall RX.
+		hcan->rx_stalled = true;
 	}
 	return USBD_OK;
 }
@@ -633,9 +636,39 @@ static uint8_t *USBD_GS_CAN_GetCfgDesc(uint16_t *len)
 	return USBD_DescBuf;
 }
 
-inline uint8_t USBD_GS_CAN_PrepareReceive(USBD_HandleTypeDef *pdev)
+bool USBD_GS_CAN_RxPoll(USBD_HandleTypeDef *pdev)
 {
 	USBD_GS_CAN_HandleTypeDef *hcan = (USBD_GS_CAN_HandleTypeDef*)pdev->pClassData;
+
+	int primask = disable_irq();
+
+	// If stalled, try to push again
+	if (hcan->rx_stalled) {
+		if (queue_push_back(hcan->q_from_host, hcan->from_host_buf)) {
+			hcan->rx_stalled = false;
+			// We pushed the old buffer, so now we need a new one
+			hcan->from_host_buf = queue_pop_front(hcan->q_frame_pool);
+		}
+	}
+
+	// If we don't have a buffer (pool was empty, or just recovered from stall), try to get one
+	if (!hcan->from_host_buf) {
+		hcan->from_host_buf = queue_pop_front(hcan->q_frame_pool);
+	}
+
+	// If we have a buffer and we are not busy/stalled, restart RX
+	if (hcan->from_host_buf && !hcan->rx_busy && !hcan->rx_stalled) {
+		USBD_GS_CAN_PrepareReceive(pdev);
+	}
+
+	enable_irq(primask);
+	return true;
+}
+
+uint8_t USBD_GS_CAN_PrepareReceive(USBD_HandleTypeDef *pdev)
+{
+	USBD_GS_CAN_HandleTypeDef *hcan = (USBD_GS_CAN_HandleTypeDef*)pdev->pClassData;
+	hcan->rx_busy = true;
 	return USBD_LL_PrepareReceive(pdev, GSUSB_ENDPOINT_OUT, (uint8_t*)hcan->from_host_buf, sizeof(*hcan->from_host_buf));
 }
 
