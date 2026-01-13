@@ -39,6 +39,7 @@ THE SOFTWARE.
 
 typedef struct {
 	uint8_t ep0_buf[CAN_CMD_PACKET_SIZE];
+	uint8_t tx_buf[CAN_DATA_MAX_PACKET_SIZE];
 
 	__IO uint32_t TxState;
 
@@ -683,8 +684,6 @@ uint8_t USBD_GS_CAN_GetPadPacketsToMaxPacketSize(USBD_HandleTypeDef *pdev)
 
 uint8_t USBD_GS_CAN_SendFrame(USBD_HandleTypeDef *pdev, struct gs_host_frame *frame)
 {
-	uint8_t buf[CAN_DATA_MAX_PACKET_SIZE],*send_addr;
-
 	USBD_GS_CAN_HandleTypeDef *hcan = (USBD_GS_CAN_HandleTypeDef*)pdev->pClassData;
 	size_t len = sizeof(struct gs_host_frame);
 
@@ -692,23 +691,22 @@ uint8_t USBD_GS_CAN_SendFrame(USBD_HandleTypeDef *pdev, struct gs_host_frame *fr
 		len -= 4;
 	}
 
-	send_addr = (uint8_t *)frame;
-
 	if(hcan->pad_pkts_to_max_pkt_size){
 		// When talking to WinUSB it seems to help a lot if the
 		// size of packet you send equals the max packet size.
 		// In this mode, fill packets out to max packet size and
 		// then send.
-		memcpy(buf, frame, len);
+		memcpy(hcan->tx_buf, frame, len);
 
 		// zero rest of buffer
-		memset(buf + len, 0, sizeof(buf) - len);
-		send_addr = buf;
-		len = sizeof(buf);
+		memset(hcan->tx_buf + len, 0, sizeof(hcan->tx_buf) - len);
+		len = sizeof(hcan->tx_buf);
+	} else {
+		memcpy(hcan->tx_buf, frame, len);
 	}
 
 	int primask = disable_irq();
-	uint8_t result = USBD_GS_CAN_Transmit(pdev, send_addr, len);
+	uint8_t result = USBD_GS_CAN_Transmit(pdev, hcan->tx_buf, len);
 	enable_irq(primask);
 	return result;
 }
