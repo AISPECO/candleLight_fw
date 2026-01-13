@@ -117,9 +117,11 @@ int main(void)
 				frame->flags = 0x0;
 				frame->reserved = 0x0;
 				frame->timestamp_us = timer_get();
-				send_to_host_or_enqueue(frame);
-
-				led_indicate_trx(&hLED, led_2);
+				if (!send_to_host_or_enqueue(frame)) {
+					queue_push_back(q_frame_pool, frame);
+				} else {
+					led_indicate_trx(&hLED, led_2);
+				}
 			} else {
 				queue_push_front(q_from_host, frame); // retry later
 			}
@@ -142,9 +144,11 @@ int main(void)
 					frame->flags = 0;
 					frame->reserved = 0;
 
-					send_to_host_or_enqueue(frame);
-
-					led_indicate_trx(&hLED, led_1);
+					if (!send_to_host_or_enqueue(frame)) {
+						queue_push_back(q_frame_pool, frame);
+					} else {
+						led_indicate_trx(&hLED, led_1);
+					}
 				}
 				else
 				{
@@ -161,7 +165,9 @@ int main(void)
 			if (frame != 0) {
 				frame->timestamp_us = timer_get();
 				if (can_parse_error_status(can_err, last_can_error_status, &hCAN, frame)) {
-					send_to_host_or_enqueue(frame);
+					if (!send_to_host_or_enqueue(frame)) {
+						queue_push_back(q_frame_pool, frame);
+					}
 					last_can_error_status = can_err;
 				} else {
 					queue_push_back(q_frame_pool, frame);
@@ -254,8 +260,7 @@ void SystemClock_Config(void)
 
 bool send_to_host_or_enqueue(struct gs_host_frame *frame)
 {
-	queue_push_back(q_to_host, frame);
-	return true;
+	return queue_push_back(q_to_host, frame);
 }
 
 void send_to_host()

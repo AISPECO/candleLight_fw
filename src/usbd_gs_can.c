@@ -610,9 +610,10 @@ static uint8_t USBD_GS_CAN_DataOut(USBD_HandleTypeDef *pdev, uint8_t epnum) {
 	}
 
 	// Enqueue the frame we just received.
-	queue_push_back(hcan->q_from_host, hcan->from_host_buf);
-	// Grab a buffer for the next frame from the pool.
-	hcan->from_host_buf = queue_pop_front(hcan->q_frame_pool);
+	if (queue_push_back(hcan->q_from_host, hcan->from_host_buf)) {
+		// Grab a buffer for the next frame from the pool.
+		hcan->from_host_buf = queue_pop_front(hcan->q_frame_pool);
+	}
 	if (hcan->from_host_buf) {
 		// We got a buffer! Get ready to receive from the USB host into it.
 		USBD_GS_CAN_PrepareReceive(pdev);
